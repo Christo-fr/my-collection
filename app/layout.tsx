@@ -8,6 +8,8 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import ParticlesBackground from "@/components/layout/ParticlesBackground";
 import AppBackground from "@/components/layout/AppBackground";
+import { createClient } from "@/lib/supabase/server";
+import { fetchGames, fetchConsoles } from "@/lib/data/collection";
 import "./globals.css";
 
 const jewelsFont = localFont({
@@ -25,11 +27,18 @@ export const metadata: Metadata = {
   description: "Ma vidéoludothèque personnelle",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Jeux et consoles sont récupérés en parallèle côté serveur : plus de cascade client (JS -> hydratation -> API)
+  const supabase = await createClient();
+  const [gamesResult, consolesResult] = await Promise.all([
+    fetchGames(supabase),
+    fetchConsoles(supabase),
+  ]);
+
   return (
     <html
       lang="fr"
@@ -55,7 +64,10 @@ export default function RootLayout({
         />
         <ThemeProvider>
           <BackgroundProvider>
-            <GamesProvider>
+            <GamesProvider
+              initialGames={gamesResult.error ? null : gamesResult.data}
+              initialConsoles={consolesResult.error ? null : consolesResult.data}
+            >
               {/* Application */}
               <div className="relative z-10 flex flex-col min-h-dvh md:h-dvh w-full">
                 <Header />

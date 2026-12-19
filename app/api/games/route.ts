@@ -3,20 +3,15 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchGames } from "@/lib/data/collection";
 
 // =========================================================================
 // RECUPERATION DES JEUX
 // =========================================================================
 /** Récupère la liste globale des jeux dans Supabase */
 export async function GET() {
-  // Initialise le client Supabase serveur avec accès sécurisé aux cookies HTTP
   const supabase = await createClient();
-
-  // Exécute la requête de manière asynchrone auprès du serveur Supabase
-  const { data, error } = await supabase
-    .from("games")
-    .select("*")
-    .order("id", { ascending: true });
+  const { data, error } = await fetchGames(supabase);
 
   // Intercepte les erreurs réseau/BDD et renvoie une réponse HTTP 500
   if (error) {
@@ -27,6 +22,5 @@ export async function GET() {
     );
   }
 
-  // Renvoie le tableau d'objets JSON lues en direct dans PostgreSQL
   return NextResponse.json(data);
 }
