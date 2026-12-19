@@ -345,7 +345,7 @@ export function useGameForm({ mode, editGame }: GameFormProps) {
       // le spinner de la page courante avant la navigation.
       handleBack();
       refetchGames();
-      refetchConsoles();
+      refetchConsoles({ sync: true });
       setIsSaving(false);
     }
   };

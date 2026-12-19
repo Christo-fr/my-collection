@@ -1,5 +1,22 @@
 import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+
+// Cache mémoire (par instance serveur) de l'existence d'au moins un compte
+const PROFILES_CACHE_TTL_MS = 5 * 60 * 1000;
+let profilesExistUntil = 0;
+
+async function hasProfiles(supabase: SupabaseClient): Promise<boolean> {
+  if (Date.now() < profilesExistUntil) return true;
+
+  const { count } = await supabase
+    .from("profiles")
+    .select("*", { count: "exact", head: true });
+
+  const exists = (count ?? 0) > 0;
+  if (exists) profilesExistUntil = Date.now() + PROFILES_CACHE_TTL_MS;
+  return exists;
+}
 
 export async function updateSession(request: NextRequest) {
   // 1. On prépare la réponse initiale de Next.js
@@ -31,10 +48,10 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // 3. On rafraîchit la session Supabase et on récupère l'utilisateur
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // 3. On rafraîchit la session Supabase et on lit l'identité depuis le JWT (vérification locale, sans appel réseau
+  // avec les clés de signature asymétriques)
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const user = claimsData?.claims ?? null;
 
   // Helper interne pour effectuer une redirection tout en conservant
   // l'intégralité des cookies de session rafraîchis par Supabase
@@ -61,19 +78,16 @@ export async function updateSession(request: NextRequest) {
   }
 
   // 5. VÉRIFICATION DU NOMBRE DE COMPTES CRÉÉS
-  const { count } = await supabase
-    .from("profiles")
-    .select("*", { count: "exact", head: true });
-
-  const totalProfiles = count ?? 0;
+  // Une fois qu'un compte existe, on le mémorise : la requête n'est plus refaite à chaque navigation
+  const totalProfiles = await hasProfiles(supabase);
 
   // RÈGLE 1 : Aucun compte n'existe encore -> On force la redirection vers /signup
-  if (totalProfiles === 0 && pathname !== "/signup") {
+  if (!totalProfiles && pathname !== "/signup") {
     return redirectWithCookies("/signup");
   }
 
   // RÈGLE 2 : Un compte existe déjà ET l'utilisateur tente d'aller sur /signup -> Redirection vers /login
-  if (totalProfiles > 0 && pathname === "/signup") {
+  if (totalProfiles && pathname === "/signup") {
     return redirectWithCookies("/login");
   }
 

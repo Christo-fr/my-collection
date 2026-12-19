@@ -22,7 +22,8 @@ export interface GamesContextType {
   games: Game[];
   loading: boolean;
   refetchGames: () => Promise<void>;
-  refetchConsoles: () => Promise<void>;
+  // sync: true déclenche aussi la synchronisation consoles <-> jeux côté serveur (après ajout / édition / suppression d'un jeu)
+  refetchConsoles: (options?: { sync?: boolean }) => Promise<void>;
   consoles: Console[];
   getGameById: (id: number) => Game | undefined;
 }
@@ -37,46 +38,75 @@ const GamesContext = createContext<GamesContextType | undefined>(undefined);
 // 3. COMPOSANT PROVIDER (Émetteur de données)
 // =========================================================================
 /** Composant conteneur chargé de récupérer, stocker et distribuer les jeux et consoles */
-export function GamesProvider({ children }: { children: ReactNode }) {
-  const [games, setGames] = useState<Game[]>([]);
-  const [consoles, setConsoles] = useState<Console[]>([]);
-  const [loadingGames, setLoadingGames] = useState<boolean>(true);
-  const [loadingConsoles, setLoadingConsoles] = useState<boolean>(true);
+export function GamesProvider({
+  children,
+  initialGames = null,
+  initialConsoles = null,
+}: {
+  children: ReactNode;
+  // Données pré-chargées côté serveur (null si la récupération serveur a échoué)
+  initialGames?: Game[] | null;
+  initialConsoles?: Console[] | null;
+}) {
+  const [games, setGames] = useState<Game[]>(initialGames ?? []);
+  const [consoles, setConsoles] = useState<Console[]>(initialConsoles ?? []);
+  const [loadingGames, setLoadingGames] = useState<boolean>(
+    initialGames === null,
+  );
+  const [loadingConsoles, setLoadingConsoles] = useState<boolean>(
+    initialConsoles === null,
+  );
 
-  // Exécute la requête HTTP pour récupérer tous les jeux et met à jour le state
-  // useCallback évite de re-créer cette fonction à chaque rendu.
+  // Requête HTTP des jeux. Ne touche pas à `loading` au départ : il est déjà à true
+  // quand le pré-chargement serveur a échoué (utilisé par l'effet de secours).
+  const loadGames = useCallback(
+    () =>
+      fetch("/api/games")
+        .then(async (reponse) => {
+          const data: Game[] = await reponse.json();
+          if (reponse.ok) setGames(data);
+        })
+        .catch((error) =>
+          console.error("Erreur lors de la récupération des jeux :", error),
+        )
+        .finally(() => setLoadingGames(false)),
+    [],
+  );
+
+  // Requête HTTP des consoles (POST = synchronisation avec les jeux avant lecture)
+  const loadConsoles = useCallback(
+    (options?: { sync?: boolean }) =>
+      fetch("/api/consoles", { method: options?.sync ? "POST" : "GET" })
+        .then(async (reponse) => {
+          const data: Console[] = await reponse.json();
+          if (reponse.ok) setConsoles(data);
+        })
+        .catch((error) =>
+          console.error("Erreur lors de la récupération des consoles :", error),
+        )
+        .finally(() => setLoadingConsoles(false)),
+    [],
+  );
+
+  // Rechargement déclenché par l'utilisateur : repasse `loading` à true le temps de la requête
   const fetchGames = useCallback(async () => {
-    try {
-      setLoadingGames(true);
-      const reponse = await fetch("/api/games");
-      const data: Game[] = await reponse.json();
-      setGames(data);
-    } catch (error) {
-      console.error("Erreur lors de la récupération des jeux :", error);
-    } finally {
-      setLoadingGames(false);
-    }
-  }, []);
+    setLoadingGames(true);
+    await loadGames();
+  }, [loadGames]);
 
-  // Exécute la requête HTTP pour récupérer toutes les consoles et met à jour le state
-  const fetchConsoles = useCallback(async () => {
-    try {
+  const fetchConsoles = useCallback(
+    async (options?: { sync?: boolean }) => {
       setLoadingConsoles(true);
-      const reponse = await fetch("/api/consoles");
-      const data = await reponse.json();
-      setConsoles(data);
-    } catch (error) {
-      console.error("Erreur lors de la récupération des consoles :", error);
-    } finally {
-      setLoadingConsoles(false);
-    }
-  }, []);
+      await loadConsoles(options);
+    },
+    [loadConsoles],
+  );
 
-  // Déclenche le chargement initial des données au premier montage du composant
+  // Chargement côté client uniquement en secours si le pré-chargement serveur a échoué
   useEffect(() => {
-    fetchGames();
-    fetchConsoles();
-  }, [fetchGames, fetchConsoles]);
+    if (initialGames === null) loadGames();
+    if (initialConsoles === null) loadConsoles();
+  }, [initialGames, initialConsoles, loadGames, loadConsoles]);
 
   // Recherche synchrone d'un jeu par son identifiant directement dans le tableau en mémoire
   const getGameById = useCallback(

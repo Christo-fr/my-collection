@@ -54,7 +54,7 @@ export function useAdminDeleteGame() {
       return false; // Échec de la suppression
     } else {
       toast.success("Jeu supprimé avec succès !");
-      await refetchConsoles();
+      await refetchConsoles({ sync: true });
       await refetchGames(); // Synchronise le contexte global et revalide le cache
       setIsDeleting(false);
       return true; // Succès : l'UI peut fermer la modale
